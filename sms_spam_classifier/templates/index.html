@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>HAM or SPAM</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style.css">
+  <style>
+    /* small layout overrides */
+    .layout { display: grid; grid-template-columns: 360px 1fr; gap:16px; align-items:start; max-width:1200px; margin:18px auto; }
+    .left-pane { background: #fff; border-radius:10px; padding:12px; box-shadow: 0 6px 20px rgba(14,30,37,0.06); height:78vh; overflow:auto;}
+    .right-pane { background: #fff; border-radius:10px; padding:16px; box-shadow: 0 6px 20px rgba(14,30,37,0.06); height:78vh; overflow:auto; }
+    .msg-row { padding:8px; border-radius:8px; border:1px solid #f1f5f9; margin-bottom:8px; cursor:pointer; background:linear-gradient(180deg,#fff,#fcfdff); }
+    .msg-row:hover { transform: translateY(-2px); box-shadow:0 8px 20px rgba(14,30,37,0.06); }
+    .msg-selected { outline: 2px solid rgba(11,131,245,0.12); background: linear-gradient(180deg,#f5fbff,#fff); }
+    .floating-box { position:fixed; right:22px; bottom:22px; width:320px; z-index:1200; border-radius:12px; box-shadow:0 10px 30px rgba(2,6,23,0.12); overflow:hidden; }
+    .floating-header { background: linear-gradient(90deg,#06b6a4,#0b83f5); color:white; padding:10px; display:flex; justify-content:space-between; align-items:center; }
+    .floating-body { padding:10px; background:linear-gradient(180deg,#fbfdff,#ffffff); }
+    .floating-body textarea{ width:100%; min-height:80px; border-radius:8px; border:1px solid #e6eefb; padding:8px; }
+    .small { font-size:13px; color:var(--muted); }
+    @media (max-width:900px){ .layout{ grid-template-columns: 1fr; } .floating-box{ right:12px; left:12px; width:auto; } }
+  </style>
+</head>
+<body>
+  <header class="topbar" style="max-width:1200px;margin:18px auto;">
+    <div class="brand">
+      <div class="logo">📨</div>
+      <div>
+        <h1>HAM or SPAM</h1>
+        <p class="muted">Left: messages from CSV • Tap a message to check HAM / SPAM</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button id="reloadBtn" class="btn ghost">Reload CSV</button>
+      <button id="exportSpamBtn" class="btn primary">Export Spam CSV</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="left-pane" id="leftPane">
+      <h3 style="margin-top:0">Messages <span id="leftCount" class="muted" style="font-weight:600"></span></h3>
+      <div id="messagesContainer"></div>
+    </aside>
+
+    <section class="right-pane">
+      <h3 id="detailTitle">Message details</h3>
+      <div id="detailBox" style="margin-top:12px; font-size:15px; color:#0b1220"></div>
+      <div id="detailActions" style="margin-top:16px;"></div>
+
+      <hr style="margin:18px 0"/>
+      <div>
+        <h4>Recent activity</h4>
+        <ul id="activityList" style="padding-left:16px;color:var(--muted)"></ul>
+      </div>
+    </section>
+  </main>
+
+  <!-- Floating message box (bottom-right) -->
+  <div class="floating-box" id="floatBox">
+    <div class="floating-header">
+      <div style="display:flex;gap:10px;align-items:center"><strong>Quick Check</strong><span class="small">(type & check)</span></div>
+      <button id="closeFloat" class="btn ghost" style="background:transparent;color:white;border:0">×</button>
+    </div>
+    <div class="floating-body">
+      <textarea id="quickInput" placeholder="Type a message to check..."></textarea>
+      <div style="display:flex;gap:8px;margin-top:8px;justify-content:flex-end">
+        <button id="quickCheck" class="btn primary">Check</button>
+        <button id="quickClear" class="btn ghost">Clear</button>
+      </div>
+      <div id="quickResult" style="margin-top:10px;"></div>
+    </div>
+  </div>
+
+<script>
+  // Helpers
+  function el(tag, props={}, ...children){
+    const e = document.createElement(tag);
+    Object.assign(e, props);
+    for(const c of children) if(c!==null) e.appendChild(typeof c==='string' ? document.createTextNode(c) : c);
+    return e;
+  }
+  function escapeHtml(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+  // elements
+  const messagesContainer = document.getElementById('messagesContainer');
+  const leftCount = document.getElementById('leftCount');
+  const detailBox = document.getElementById('detailBox');
+  const detailActions = document.getElementById('detailActions');
+  const activityList = document.getElementById('activityList');
+  const reloadBtn = document.getElementById('reloadBtn');
+  const exportSpamBtn = document.getElementById('exportSpamBtn');
+
+  const quickInput = document.getElementById('quickInput');
+  const quickCheck = document.getElementById('quickCheck');
+  const quickClear = document.getElementById('quickClear');
+  const quickResult = document.getElementById('quickResult');
+  const closeFloat = document.getElementById('closeFloat');
+
+  let messages = []; // {id, text, state: 'UNKNOWN'|'SPAM'|'HAM'}
+  let selectedId = null;
+
+  async function loadMessages(){
+    messagesContainer.innerHTML = '<div class="small muted">Loading messages...</div>';
+    const res = await fetch('/load_messages');
+    if(!res.ok){
+      messagesContainer.innerHTML = '<div class="small muted">Could not load CSV. Put messages_for_classifier.csv in project root.</div>';
+      leftCount.textContent = '';
+      return;
+    }
+    const j = await res.json();
+    messages = j.messages.map(m => ({...m, state: 'UNKNOWN'}));
+    renderLeft();
+    logActivity(`Loaded ${messages.length} messages`);
+  }
+
+  function renderLeft(){
+    messagesContainer.innerHTML = '';
+    for(const m of messages){
+      const stateText = m.state || 'UNKNOWN';
+      const row = el('div', {className: 'msg-row', dataset: {id: m.id, text: m.text}});
+      row.innerHTML = `<div style="font-size:13px;color:#0b1220">${escapeHtml(m.text.slice(0,120))}${m.text.length>120? '...' : ''}</div>
+                       <div class="muted small" style="margin-top:6px">${stateText}</div>`;
+      row.onclick = ()=> onSelectMessage(m.id);
+      messagesContainer.appendChild(row);
+    }
+    leftCount.textContent = `(${messages.length})`;
+  }
+
+  async function onSelectMessage(id){
+    selectedId = id;
+    const msg = messages.find(x=>x.id===id);
+    if(!msg) return;
+    detailBox.innerHTML = `<div style="white-space:pre-wrap">${escapeHtml(msg.text)}</div>`;
+    detailActions.innerHTML = `<div class="small muted">State: ${msg.state}</div>`;
+
+    if(msg.state === 'UNKNOWN'){
+      detailActions.innerHTML += `<div class="small muted" style="margin-top:8px">Checking...</div>`;
+      try{
+        const r = await fetch('/predict', {
+          method: 'POST',
+          headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({text: msg.text})
+        });
+        const j = await r.json();
+        const label = j.prediction || 'HAM';
+        msg.state = label;
+        detailActions.innerHTML = `<div class="small">Prediction: <strong>${label}</strong> ${j.note ? '('+j.note+')' : ''}</div>
+                                   <div style="margin-top:10px">
+                                     <button class="btn" id="markSpam">Mark SPAM</button>
+                                     <button class="btn ghost" id="markHam">Mark HAM</button>
+                                   </div>`;
+        document.getElementById('markSpam').onclick = ()=> { msg.state='SPAM'; updateUIAfterMark(id); };
+        document.getElementById('markHam').onclick = ()=> { msg.state='HAM'; updateUIAfterMark(id); };
+        renderLeft();
+        logActivity(`Checked message #${id}: ${label}`);
+      }catch(e){
+        detailActions.innerHTML = `<div class="small muted">Error checking message: ${e.message}</div>`;
+      }
+    } else {
+      detailActions.innerHTML = `<div class="small">Prediction: <strong>${msg.state}</strong></div>
+                                <div style="margin-top:10px">
+                                  <button class="btn" id="markSpam2">Mark SPAM</button>
+                                  <button class="btn ghost" id="markHam2">Mark HAM</button>
+                                </div>`;
+      document.getElementById('markSpam2').onclick = ()=> { msg.state='SPAM'; updateUIAfterMark(id); };
+      document.getElementById('markHam2').onclick = ()=> { msg.state='HAM'; updateUIAfterMark(id); };
+    }
+  }
+
+  function updateUIAfterMark(id){
+    renderLeft();
+    const rows = Array.from(document.querySelectorAll('.msg-row'));
+    for(const r of rows){
+      if(Number(r.dataset.id) === id) r.classList.add('msg-selected'); else r.classList.remove('msg-selected');
+    }
+    logActivity(`Marked #${id} as ${messages.find(x=>x.id===id).state}`);
+  }
+
+  function logActivity(text){
+    const li = document.createElement('li');
+    li.textContent = `${(new Date()).toLocaleTimeString()}: ${text}`;
+    activityList.prepend(li);
+    if(activityList.children.length > 20) activityList.removeChild(activityList.lastChild);
+  }
+
+  // export spam (client-side)
+  exportSpamBtn.onclick = ()=>{
+    const spam = messages.filter(m=>m.state==='SPAM').map(m=>m.text);
+    if(spam.length===0){ alert('No SPAM messages to export'); return; }
+    let csv = 'message\\n';
+    for(const s of spam){
+      const v = '"' + s.replace(/"/g,'""') + '"';
+      csv += v + '\\n';
+    }
+    const blob = new Blob([csv], {type: 'text/csv;charset=utf-8;'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'spam_messages_export.csv'; document.body.appendChild(a); a.click();
+    a.remove(); URL.revokeObjectURL(url);
+    logActivity(`Exported ${spam.length} SPAM messages`);
+  };
+
+  reloadBtn.onclick = ()=> loadMessages();
+
+  // Quick floating check
+  quickCheck.onclick = async ()=>{
+    const text = quickInput.value.trim();
+    if(!text){ quickResult.innerHTML = '<div class="small muted">Type a message</div>'; return; }
+    quickResult.innerHTML = '<div class="small muted">Checking...</div>';
+    try{
+      const r = await fetch('/predict', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({text})});
+      const j = await r.json();
+      quickResult.innerHTML = `<div><strong>${j.prediction||'HAM'}</strong> ${j.note ? '('+j.note+')' : ''}</div>`;
+      logActivity(`Quick check: ${j.prediction||'HAM'}`);
+    }catch(e){
+      quickResult.innerHTML = `<div class="small muted">Error: ${e.message}</div>`;
+    }
+  };
+  quickClear.onclick = ()=> { quickInput.value=''; quickResult.innerHTML=''; };
+  closeFloat.onclick = ()=> { document.getElementById('floatBox').style.display='none'; };
+
+  // initial load
+  loadMessages();
+</script>
+</body>
+</html>

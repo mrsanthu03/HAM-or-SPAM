@@ -1,0 +1,55 @@
+:root{
+  --bg: #f5f8fb;
+  --card: #ffffff;
+  --muted: #6b7280;
+  --accent: #0b83f5;      /* soft blue */
+  --accent-2: #06b6a4;    /* teal */
+  --success: #0f9d58;
+  --danger: #d64545;
+  --shadow: 0 8px 28px rgba(2,6,23,0.06);
+  font-family: 'Inter', system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+  font-size: 14px;
+}
+
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0;
+  background: linear-gradient(180deg,#eef6ff 0%, var(--bg) 60%);
+  color:#081028;
+  -webkit-font-smoothing:antialiased;
+  padding:14px;
+}
+
+.topbar{ display:flex; align-items:center; justify-content:space-between; max-width:1200px; margin:0 auto; gap:12px }
+.brand{ display:flex; gap:12px; align-items:center }
+.logo{ width:56px; height:56px; display:flex; align-items:center; justify-content:center; border-radius:12px; background:linear-gradient(135deg,var(--accent-2),var(--accent)); color:white; font-size:22px; box-shadow:var(--shadow) }
+.brand h1{ margin:0; font-size:20px; }
+.muted{ color:var(--muted); margin:0; font-size:13px }
+.btn{ border:0; padding:8px 12px; border-radius:8px; cursor:pointer; background:white; box-shadow:0 6px 18px rgba(2,6,23,0.04); transition:.12s }
+.btn.ghost{ background:transparent; border:1px solid rgba(2,6,23,0.06) }
+.btn.primary{ background: linear-gradient(90deg,var(--accent-2),var(--accent)); color:white; box-shadow:none }
+.container{ max-width:1200px; margin:10px auto; padding:8px }
+
+.card{ background:var(--card); border-radius:12px; padding:18px; box-shadow:var(--shadow) }
+.label{ font-weight:600; color:#07112b }
+
+/* small elements */
+.small{ font-size:13px; color:var(--muted) }
+
+/* message row basics */
+.msg-row, .msg-item { transition: all .12s ease; padding:10px }
+.msg-row:hover, .msg-item:hover { transform: translateY(-3px); box-shadow:0 10px 30px rgba(2,6,23,0.06); }
+
+/* floating box styles */
+.floating-box { border-radius:12px; overflow:hidden }
+
+/* badges */
+.badge { display:inline-block; padding:6px 10px; border-radius:999px; font-weight:700 }
+.badge-spam { background: rgba(214,69,69,0.10); color: var(--danger) }
+.badge-ham { background: rgba(15,157,88,0.10); color: var(--success) }
+
+/* responsive tweaks */
+@media (max-width:900px){
+  .topbar { flex-direction:column; align-items:flex-start; gap:10px }
+}
